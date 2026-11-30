@@ -1,0 +1,67 @@
+name: Inspect YouTube Vanced 15.33.34 APK
+
+on:
+  push:
+    branches:
+      - analysis/15-33-34-apk-inspection
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yt15-apk-analysis-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out analysis branch
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install archive tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip zip p7zip-full
+
+      - name: Install APK inspection tools
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 \
+            https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar \
+            -o /opt/apktool.jar
+          printf '#!/bin/sh\nexec java -jar /opt/apktool.jar "$@"\n' | sudo tee /usr/local/bin/apktool >/dev/null
+          sudo chmod +x /usr/local/bin/apktool
+          curl -fL --retry 3 \
+            https://github.com/skylot/jadx/releases/download/v1.5.2/jadx-1.5.2.zip \
+            -o /tmp/jadx.zip
+          sudo mkdir -p /opt/jadx
+          sudo unzip -q /tmp/jadx.zip -d /opt/jadx
+          sudo ln -sf /opt/jadx/bin/jadx /usr/local/bin/jadx
+          apktool --version
+          jadx --version
+
+      - name: Reassemble archive and inspect APK
+        run: |
+          python3 tools/apk_check/analyze_15_33_34.py --output analysis-output
+
+      - name: Upload inspection report (APK excluded)
+        if: always() && hashFiles('analysis-output/REPORT.md') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: youtube-vanced-15.33.34-inspection
+          path: |
+            analysis-output/REPORT.md
+            analysis-output/resource-hits.txt
+            analysis-output/java-hits.txt
+            analysis-output/archive-integrity.txt
+          if-no-files-found: warn
+          retention-days: 14
